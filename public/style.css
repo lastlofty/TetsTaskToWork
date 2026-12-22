@@ -229,7 +229,7 @@ i + i {
 }
 .bars {
   display: grid;
-  grid-template-columns: 100px 1fr;
+  grid-template-columns: 100px minmax(0, 1fr);
   width: 100%;
   align-items: center;
   text-align: left;
@@ -238,6 +238,7 @@ i + i {
 }
 .bars > span {
   padding-right: 84px;
+  min-width: 0;
 }
 .bars span span {
   display: flex;
@@ -433,7 +434,7 @@ article h2 {
     font-size: 11px;
   }
   .bars {
-    grid-template-columns: 83px 1fr;
+    grid-template-columns: 83px minmax(0, 1fr);
   }
   .bars > span {
     padding-right: 66px;
@@ -492,4 +493,86 @@ article h2 {
     right: 5px;
     top: 6px;
   }
+}
+#status:not(:empty) {
+  margin-bottom: 16px;
+  color: #096451;
+}
+#back {
+  color: #5146df;
+  margin: 4px 0 16px;
+}
+#view[aria-busy='true']::before {
+  content: 'Обновляем отчёт…';
+}
+.item,
+.expenses,
+.card,
+td {
+  overflow-wrap: anywhere;
+}
+
+.expenses button {
+  column-gap: 5px;
+}
+.expenses i {
+  flex-shrink: 0;
+  margin-right: 0;
+}
+.expenses button b {
+  text-align: right;
+}
+.ring {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.ring b {
+  text-align: center;
+  place-content: center;
+}
+@media (max-width: 740px) {
+  td {
+    white-space: normal;
+    gap: 12px;
+  }
+  td::before {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 360px) {
+  .expenses {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .expenses > div + div {
+    width: 100%;
+  }
+  .expenses .ring {
+    width: 130px;
+  }
+}
+
+.bars.large > span {
+  padding-right: 0;
+}
+.bars.large span span {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.bars.large em {
+  margin-top: 5px;
+}
+.expenses.large {
+  flex-direction: column;
+  gap: 12px;
+}
+.expenses.large .ring {
+  width: 155px;
+}
+.expenses.large .ring b {
+  font-size: 13px;
+}
+.expenses.large > div + div {
+  width: 100%;
 }

@@ -22,21 +22,27 @@ function checkDate(date) {
     throw new RangeError('Укажите существующую дату в формате ГГГГ-ММ-ДД')
 }
 
-function validate(op) {
+function normalize(op) {
   if (!['receipt', 'sale'].includes(op?.type)) throw new RangeError('Неизвестный тип операции')
   checkDate(op.date)
   if (!products.includes(op.product)) throw new RangeError('Неизвестный товар')
   if (!Number.isSafeInteger(op.qty) || op.qty <= 0)
     throw new RangeError('Количество должно быть целым и положительным')
-  const money = [op.price]
+  const { type, date, product, qty, price, market, commission, logistics, ads } = op
+  const fields = { type, date, product, qty, price }
+  const money = [price]
   if (op.type === 'sale') {
     if (!['Ozon', 'WB'].includes(op.market)) throw new RangeError('Выберите площадку')
-    money.push(op.commission, op.logistics, op.ads)
+    money.push(commission, logistics, ads)
+    Object.assign(fields, { market, commission, logistics, ads })
+  } else if ([market, commission, logistics, ads].some((x) => x != null)) {
+    throw new RangeError('Площадку и расходы можно указать только для продажи')
   }
   if (!money.every((x) => Number.isSafeInteger(x) && x >= 0))
     throw new RangeError('Цена и расходы должны быть целыми неотрицательными суммами в копейках')
   if (op.price === 0) throw new RangeError('Цена должна быть больше нуля')
   if (!Number.isSafeInteger(op.qty * op.price)) throw new RangeError('Слишком большая сумма')
+  return fields
 }
 
 export function openLedger(path = ':memory:') {
@@ -127,9 +133,24 @@ export function openLedger(path = ':memory:') {
     products.forEach(rebuild)
   })
 
-  function add(op) {
-    validate(op)
+  function add(input, requestId) {
+    const op = normalize(input)
+    if (requestId !== undefined) {
+      const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      if (typeof requestId !== 'string' || !uuidV4.test(requestId))
+        throw new RangeError('Ключ запроса должен быть UUID v4')
+      requestId = requestId.toLowerCase()
+    }
     return transaction('BEGIN IMMEDIATE', () => {
+      // Take the write lock before checking the key so concurrent retries serialize.
+      if (requestId) {
+        const prior = db.prepare('SELECT * FROM requests WHERE request_id = ?').get(requestId)
+        if (prior) {
+          if (prior.payload !== JSON.stringify(op))
+            throw new RangeError('Ключ запроса уже использован для другой операции')
+          return prior.operation_id
+        }
+      }
       const id = insert(op)
       // Upper bound on every possible report total and inventory count.
       const bounds = db.prepare(`
@@ -141,6 +162,8 @@ export function openLedger(path = ':memory:') {
       if (units > Number.MAX_SAFE_INTEGER || amount > Number.MAX_SAFE_INTEGER)
         throw new RangeError('Превышен предел точного расчёта')
       rebuild(op.product)
+      if (requestId)
+        db.prepare('INSERT INTO requests VALUES (?, ?, ?)').run(requestId, JSON.stringify(op), id)
       return id
     })
   }

@@ -16,6 +16,7 @@
 }
 .operation-dialog form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 .operation-dialog .op-heading {
@@ -35,8 +36,8 @@
   color: inherit;
 }
 .operation-dialog .op-close {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   font-size: 25px;
   color: #636b80;
@@ -56,6 +57,8 @@
 }
 .operation-dialog label {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
   font-size: 14px;
   font-weight: 500;
@@ -68,6 +71,8 @@
 }
 .operation-dialog .op-type label {
   position: relative;
+  min-height: 44px;
+  align-items: center;
   text-align: center;
   cursor: pointer;
   padding: 11px 0;
@@ -110,6 +115,8 @@
 }
 .operation-dialog .op-error {
   color: #b02237;
+  overflow-wrap: anywhere;
+  scroll-margin: 24px;
   font-size: 14px;
 }
 .operation-dialog .op-submit {
@@ -127,9 +134,19 @@
   opacity: 0.6;
   cursor: wait;
 }
-@media (max-width: 400px) {
+@media (max-width: 420px) {
+  .operation-dialog form {
+    gap: 12px;
+  }
+  .operation-dialog .op-grid {
+    gap: 10px;
+  }
+  .operation-dialog .op-grid input[type='date'] {
+    padding: 0 4px;
+  }
+}
+@media (max-width: 369px) {
   .operation-dialog .op-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
   }
 }

@@ -1,3 +1,4 @@
+import { sum, margin, money, breakdown } from './metrics.js'
 import { openForm } from './form.js'
 const $ = (s) => document.querySelector(s)
 const from = $('#from'),
@@ -10,20 +11,13 @@ let page = 0,
   filter = 'all',
   data,
   revision = 0
-const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
-function money(n) {
-  const digits = String(Math.abs(n)).padStart(3, '0')
-  return formatter.format((n < 0 ? '-' : '') + digits.slice(0, -2) + '.' + digits.slice(-2)) + ' ₽'
-}
 const date = (d) => d.split('-').reverse().join('.')
-const sum = (rows, key) => rows.reduce((n, x) => n + x[key], 0)
-const margin = (x) =>
-  x.revenue ? ((x.profit / x.revenue) * 100).toFixed(1).replace('.', ',') + ' %' : '—'
 const sale = (x) => x.type === 'sale'
 const product = (x) => 'Товар ' + x.product
 const market = (x) => (x.market === 'WB' ? 'Wildberries' : x.market)
 const sign = (n) => (n < 0 ? 'red' : 'green')
 const empty = '<p>За этот период операций нет</p>'
+const noSales = '<p>В этом периоде нет продаж</p>'
 const fees = [
   ['commission', 'Комиссия', '#584bea'],
   ['logistics', 'Логистика', '#32b9ae'],
@@ -38,13 +32,13 @@ const paths = [
 function card(i, title, value, note, action) {
   return `<button class="card" data-action="${action}"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>${title}</span><b>${money(value)}</b><small>${note}</small></button>`
 }
-function table(labels, rows) {
+function table(labels, rows, placeholder = empty) {
   return rows.length
     ? `<div class="scroll"><table><thead><tr>${labels
         .split('|')
         .map((v) => '<th>' + v + '</th>')
         .join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
-    : empty
+    : placeholder
 }
 function row(action, ...cells) {
   return `<tr data-action="${action}"><td><button>${cells[0]}</button></td>${cells
@@ -65,10 +59,10 @@ function expenses(rows, total) {
   let angle = 0
   const slices = fees.map(([key, , color]) => {
     const start = angle
-    angle += (sum(rows, key) / total) * 360
+    if (total) angle += (sum(rows, key) / total) * 360
     return `${color} ${start}deg ${angle}deg`
   })
-  return `<section><h2>Структура расходов</h2><div class="expenses">
+  return `<section><h2>Структура расходов</h2><div class="expenses ${total >= 1000000 ? 'large' : ''}">
     <div class="ring" style="background:${total ? 'conic-gradient(' + slices.join(',') + ')' : '#eee'}"><b>${money(total)}</b></div>
     <div>${fees.map(([key, name, color]) => `<button data-action="${key}"><i style="background:${color}"></i>${name}<b>${money(sum(rows, key))}</b></button>`).join('')}</div>
     </div></section>`
@@ -76,13 +70,7 @@ function expenses(rows, total) {
 function overview() {
   const { operations, stock, totals: t } = data
   const sales = operations.filter(sale)
-  const groups = Object.entries(Object.groupBy(sales, (x) => x[group]))
-    .map(([key, rows]) => ({
-      key,
-      name: group === 'product' ? product(rows[0]) : market(rows[0]),
-      ...Object.fromEntries(['qty', ...Object.keys(t)].map((k) => [k, sum(rows, k)])),
-    }))
-    .sort((a, b) => b.profit - a.profit)
+  const groups = breakdown(sales, group)
   const max = Math.max(1, ...groups.map((g) => Math.max(g.revenue, Math.abs(g.profit))))
   return `<div class="cards">
     ${card(0, 'Прибыль', t.profit, 'Маржинальность ' + margin(t), 'profit')}
@@ -92,7 +80,7 @@ function overview() {
   </div><div class="charts"><section><div class="line"><h2>Результаты продаж</h2>
   ${tabs({ product: 'Товары', market: 'Площадки' }, group)}</div>
   <div class="legend"><i></i>Выручка<i></i>Прибыль</div>
-  ${groups.map((g) => `<button class="bars" data-action="group-${g.key}"><b>${g.name}</b><span>${[g.revenue, g.profit].map((n) => `<span><em style="width:${(Math.abs(n) / max) * 100}%;${n < 0 ? 'background:#e75462' : ''}"></em>${money(n)}</span>`).join('')}</span></button>`).join('') || empty}
+  ${groups.map((g) => `<button class="bars ${max >= 10000000 ? 'large' : ''}" data-action="group-${g.key}"><b>${g.name}</b><span>${[g.revenue, g.profit].map((n) => `<span><em style="width:${(Math.abs(n) / max) * 100}%;${n < 0 ? 'background:#e75462' : ''}"></em>${money(n)}</span>`).join('')}</span></button>`).join('') || noSales}
   </section>${expenses(sales, t.expenses)}</div>
   <section><h2>Финансовые показатели</h2>${table(
     (group === 'product' ? 'Товар' : 'Площадка') +
@@ -109,6 +97,7 @@ function overview() {
         margin(g),
       ),
     ),
+    noSales,
   )}</section>`
 }
 function lots(rows) {
@@ -152,8 +141,19 @@ function journal() {
 }
 const line = (key, value) => `<div class="item"><span>${key}</span><b>${value}</b></div>`
 function show(title, html) {
-  $('article').innerHTML = '<h2>' + title + '</h2>' + html
-  dialog.showModal()
+  const previous = dialog.open ? $('article').innerHTML : null
+  const position = dialog.scrollTop
+  const back = $('#back')
+  back.hidden = !previous
+  back.onclick = () => {
+    $('article').innerHTML = previous
+    back.hidden = true
+    dialog.scrollTop = position
+    $('#close').focus({ preventScroll: true })
+  }
+  $('article').innerHTML = '<h2 id="detail-title">' + title + '</h2>' + html
+  if (!dialog.open) dialog.showModal()
+  else back.focus()
   dialog.scrollTop = 0
 }
 function operation(x) {
@@ -181,11 +181,15 @@ function handle(e) {
   if (key === 'stock') return navigate(2)
   if (['product', 'market'].includes(key)) {
     group = key
-    return render()
+    render()
+    view.querySelector('[aria-pressed=true]').focus({ preventScroll: true })
+    return
   }
   if (['all', 'sale', 'receipt'].includes(key)) {
     filter = key
-    return render()
+    render()
+    view.querySelector('[aria-pressed=true]').focus({ preventScroll: true })
+    return
   }
   if (key === 'op') return operation(data.operations.find((x) => x.id === Number(id)))
   if (key === 'lot') {
@@ -202,7 +206,13 @@ function handle(e) {
       fees.find((f) => f[0] === key)[1]
   show(
     title,
-    (metric === 'profit' ? '<p>Выручка − себестоимость FIFO − расходы</p>' : '') +
+    (metric === 'profit'
+      ? line('Выручка', money(sum(rows, 'revenue'))) +
+        line('Себестоимость FIFO', money(sum(rows, 'cost'))) +
+        line('Расходы', money(sum(rows, 'expenses'))) +
+        line('Маржинальность', margin({ revenue: sum(rows, 'revenue'), profit: sum(rows, 'profit') })) +
+        '<h3>Прибыль по продажам</h3>'
+      : '') +
       rows
         .map(
           (x) =>
@@ -224,12 +234,16 @@ function render() {
 }
 function navigate(i) {
   page = i
-  nav.forEach((b, j) => b.classList.toggle('active', i === j))
+  nav.forEach((b, j) => {
+    b.classList.toggle('active', i === j)
+    if (i === j) b.setAttribute('aria-current', 'page')
+    else b.removeAttribute('aria-current')
+  })
   $('h1').textContent = nav[i].textContent
   render()
 }
 async function request(url, options) {
-  const res = await fetch(url, options)
+  const res = await fetch(url, { signal: AbortSignal.timeout(15000), ...options })
   const result = await res.json()
   if (!res.ok) throw Error(result.error || 'Ошибка запроса')
   return result
@@ -238,7 +252,12 @@ async function refresh() {
   const current = ++revision
   const error = $('main [role=alert]')
   error.hidden = true
+  $('#status').textContent = ''
+  data = null
+  view.replaceChildren()
+  view.setAttribute('aria-busy', 'true')
   try {
+    if (!from.validity.valid || !to.validity.valid) throw Error('Укажите полные даты с 1000 по 9999 год')
     const report = await request(
       '/api/report?' + new URLSearchParams({ from: from.value, to: to.value }),
     )
@@ -250,7 +269,12 @@ async function refresh() {
     data = null
     view.replaceChildren()
     error.hidden = false
-    error.textContent = e.message
+    error.textContent =
+      e.name === 'TimeoutError' || e instanceof TypeError
+        ? 'Не удалось загрузить отчёт. Проверьте подключение и повторите запрос.'
+        : e.message
+  } finally {
+    if (current === revision) view.removeAttribute('aria-busy')
   }
 }
 nav.forEach((b, i) => (b.onclick = () => navigate(i)))
@@ -261,19 +285,33 @@ $('#reset').onclick = () => {
   from.value = to.value = ''
   refresh()
 }
-$('#add').onclick = () =>
+$('#add').onclick = () => {
+  const keys = new Map()
   openForm(
     async (op) => {
-      await request('/api/operations', {
+      const body = JSON.stringify(op)
+      if (!keys.has(body)) keys.set(body, crypto.randomUUID())
+      const { id } = await request('/api/operations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(op),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': keys.get(body) },
+        body,
       })
-      if (op.date < from.value || (to.value && op.date > to.value)) from.value = to.value = ''
+      const reset =
+        !from.validity.valid ||
+        !to.validity.valid ||
+        op.date < from.value ||
+        (to.value && op.date > to.value)
+      if (reset) from.value = to.value = ''
       filter = 'all'
       await refresh()
+      $('#status').textContent =
+        'Операция №' + id + ' сохранена.' + (reset ? ' Показан весь период.' : '')
     },
-    to.value || data?.operations.at(-1)?.date || '2026-12-07',
+    (to.validity.valid && to.value) ||
+      data?.operations.at(-1)?.date ||
+      (from.validity.valid && from.value) ||
+      '2026-12-07',
   )
+}
 navigate(0)
 refresh()

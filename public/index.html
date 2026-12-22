@@ -23,16 +23,32 @@
       <section class="heading">
         <h1>Обзор</h1>
         <div class="dates">
-          <label>С <input type="date" id="from" aria-label="Начало периода" /></label
-          ><label>по <input type="date" id="to" aria-label="Конец периода" /></label
+          <label
+            >С
+            <input
+              type="date"
+              min="1000-01-01"
+              max="9999-12-31"
+              id="from"
+              aria-label="Начало периода" /></label
+          ><label
+            >по
+            <input
+              type="date"
+              min="1000-01-01"
+              max="9999-12-31"
+              id="to"
+              aria-label="Конец периода" /></label
           ><button id="reset">За всё время</button>
         </div>
       </section>
       <p role="alert" hidden></p>
+      <div id="status" role="status"></div>
       <div id="view"></div>
     </main>
-    <dialog id="detail">
+    <dialog id="detail" aria-labelledby="detail-title">
       <button id="close" aria-label="Закрыть">×</button>
+      <button id="back" hidden>← Назад</button>
       <article></article>
     </dialog>
     <script type="module" src="/app.js"></script>
