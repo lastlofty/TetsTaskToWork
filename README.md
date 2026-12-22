@@ -6,9 +6,11 @@
 
 ## Запуск
 
-В каталоге проекта с Node.js 24 LTS версии 24.2 или новее (проверено на 24.22.0) выполните
+Понадобятся Git и Node.js 24 LTS (проверено на 24.22.0). Для первого запуска выполните
 
 ```sh
+git clone https://github.com/lastlofty/TetsTaskToWork.git
+cd TetsTaskToWork
 npm start
 ```
 
