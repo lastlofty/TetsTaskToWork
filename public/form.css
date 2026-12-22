@@ -1,0 +1,135 @@
+.operation-dialog {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 24px));
+  max-height: 92dvh;
+  margin: auto;
+  padding: clamp(16px, 5vw, 26px);
+  border: none;
+  border-radius: 14px;
+  color: #182238;
+  background: white;
+  box-shadow: 0 20px 70px #18223830;
+  overscroll-behavior: contain;
+}
+.operation-dialog::backdrop {
+  background: #10152a66;
+}
+.operation-dialog form {
+  display: grid;
+  gap: 20px;
+}
+.operation-dialog .op-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.operation-dialog h2 {
+  font-size: 21px;
+  margin: 0;
+}
+.operation-dialog button {
+  font: inherit;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+.operation-dialog .op-close {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  font-size: 25px;
+  color: #636b80;
+}
+.operation-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 12px;
+}
+.operation-dialog fieldset[hidden],
+.operation-dialog .op-error:empty {
+  display: none;
+}
+.operation-dialog label {
+  display: grid;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.operation-dialog .op-type {
+  padding: 4px;
+  background: #f1f3f8;
+  border-radius: 12px;
+  gap: 4px;
+}
+.operation-dialog .op-type label {
+  position: relative;
+  text-align: center;
+  cursor: pointer;
+  padding: 11px 0;
+  border-radius: 9px;
+}
+.operation-dialog .op-type input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.operation-dialog .op-type label:has(:checked) {
+  background: white;
+  color: #5146df;
+  box-shadow: 0 1px 5px #1822381a;
+}
+.operation-dialog .op-grid :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  height: 44px;
+  border: 1px solid #dce0ea;
+  background: white;
+  border-radius: 9px;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.operation-dialog .op-type label:has(:focus-visible),
+.operation-dialog :is(input, select, button):focus-visible {
+  outline: 2px solid #5146df;
+  outline-offset: 1px;
+}
+.operation-dialog small {
+  grid-column: 1 / -1;
+  color: #636b80;
+  font-size: 13px;
+}
+.operation-dialog .op-error {
+  color: #b02237;
+  font-size: 14px;
+}
+.operation-dialog .op-submit {
+  background: #5146df;
+  border-radius: 10px;
+  color: white;
+  min-height: 46px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.operation-dialog .op-submit:hover {
+  background: #4439cb;
+}
+.operation-dialog button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+@media (max-width: 400px) {
+  .operation-dialog .op-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}

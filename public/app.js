@@ -1,0 +1,279 @@
+import { openForm } from './form.js'
+const $ = (s) => document.querySelector(s)
+const from = $('#from'),
+  to = $('#to'),
+  view = $('#view'),
+  dialog = $('#detail')
+const nav = [...document.querySelectorAll('nav button')]
+let page = 0,
+  group = 'product',
+  filter = 'all',
+  data,
+  revision = 0
+const formatter = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
+function money(n) {
+  const digits = String(Math.abs(n)).padStart(3, '0')
+  return formatter.format((n < 0 ? '-' : '') + digits.slice(0, -2) + '.' + digits.slice(-2)) + ' ₽'
+}
+const date = (d) => d.split('-').reverse().join('.')
+const sum = (rows, key) => rows.reduce((n, x) => n + x[key], 0)
+const margin = (x) =>
+  x.revenue ? ((x.profit / x.revenue) * 100).toFixed(1).replace('.', ',') + ' %' : '—'
+const sale = (x) => x.type === 'sale'
+const product = (x) => 'Товар ' + x.product
+const market = (x) => (x.market === 'WB' ? 'Wildberries' : x.market)
+const sign = (n) => (n < 0 ? 'red' : 'green')
+const empty = '<p>За этот период операций нет</p>'
+const fees = [
+  ['commission', 'Комиссия', '#584bea'],
+  ['logistics', 'Логистика', '#32b9ae'],
+  ['ads', 'Реклама', '#ffad54'],
+]
+const paths = [
+  'M4 16l6-6 4 4 7-8m-7 0h7v7',
+  'M3 6h17v13H3z M3 6l14-3v3 M20 11h-6v4h6',
+  'M4 7h16M4 12h16M4 17h10',
+  'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10',
+]
+function card(i, title, value, note, action) {
+  return `<button class="card" data-action="${action}"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>${title}</span><b>${money(value)}</b><small>${note}</small></button>`
+}
+function table(labels, rows) {
+  return rows.length
+    ? `<div class="scroll"><table><thead><tr>${labels
+        .split('|')
+        .map((v) => '<th>' + v + '</th>')
+        .join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`
+    : empty
+}
+function row(action, ...cells) {
+  return `<tr data-action="${action}"><td><button>${cells[0]}</button></td>${cells
+    .slice(1)
+    .map((c) => `<td>${c}</td>`)
+    .join('')}<td>›</td></tr>`
+}
+function tabs(options, active) {
+  return (
+    '<div class="tabs">' +
+    Object.entries(options)
+      .map(([k, v]) => `<button aria-pressed="${active === k}" data-action="${k}">${v}</button>`)
+      .join('') +
+    '</div>'
+  )
+}
+function expenses(rows, total) {
+  let angle = 0
+  const slices = fees.map(([key, , color]) => {
+    const start = angle
+    angle += (sum(rows, key) / total) * 360
+    return `${color} ${start}deg ${angle}deg`
+  })
+  return `<section><h2>Структура расходов</h2><div class="expenses">
+    <div class="ring" style="background:${total ? 'conic-gradient(' + slices.join(',') + ')' : '#eee'}"><b>${money(total)}</b></div>
+    <div>${fees.map(([key, name, color]) => `<button data-action="${key}"><i style="background:${color}"></i>${name}<b>${money(sum(rows, key))}</b></button>`).join('')}</div>
+    </div></section>`
+}
+function overview() {
+  const { operations, stock, totals: t } = data
+  const sales = operations.filter(sale)
+  const groups = Object.entries(Object.groupBy(sales, (x) => x[group]))
+    .map(([key, rows]) => ({
+      key,
+      name: group === 'product' ? product(rows[0]) : market(rows[0]),
+      ...Object.fromEntries(['qty', ...Object.keys(t)].map((k) => [k, sum(rows, k)])),
+    }))
+    .sort((a, b) => b.profit - a.profit)
+  const max = Math.max(1, ...groups.map((g) => Math.max(g.revenue, Math.abs(g.profit))))
+  return `<div class="cards">
+    ${card(0, 'Прибыль', t.profit, 'Маржинальность ' + margin(t), 'profit')}
+    ${card(1, 'Выручка', t.revenue, 'Продано ' + sum(sales, 'qty') + ' шт.', 'revenue')}
+    ${card(2, 'Расходы', t.expenses, 'Без себестоимости', 'expenses')}
+    ${card(3, 'В остатках', sum(stock, 'value'), sum(stock, 'qty') + ' шт. на конец периода', 'stock')}
+  </div><div class="charts"><section><div class="line"><h2>Результаты продаж</h2>
+  ${tabs({ product: 'Товары', market: 'Площадки' }, group)}</div>
+  <div class="legend"><i></i>Выручка<i></i>Прибыль</div>
+  ${groups.map((g) => `<button class="bars" data-action="group-${g.key}"><b>${g.name}</b><span>${[g.revenue, g.profit].map((n) => `<span><em style="width:${(Math.abs(n) / max) * 100}%;${n < 0 ? 'background:#e75462' : ''}"></em>${money(n)}</span>`).join('')}</span></button>`).join('') || empty}
+  </section>${expenses(sales, t.expenses)}</div>
+  <section><h2>Финансовые показатели</h2>${table(
+    (group === 'product' ? 'Товар' : 'Площадка') +
+      '|Продано|Выручка|Себестоимость|Расходы|Прибыль|Маржа|',
+    groups.map((g) =>
+      row(
+        'group-' + g.key,
+        g.name,
+        g.qty + ' шт.',
+        money(g.revenue),
+        money(g.cost),
+        money(g.expenses),
+        `<b class="${sign(g.profit)}">${money(g.profit)}</b>`,
+        margin(g),
+      ),
+    ),
+  )}</section>`
+}
+function lots(rows) {
+  return rows
+    .map((l) =>
+      line(
+        '№' + l.id + ' · ' + date(l.date),
+        l.qty + ' × ' + money(l.price) + ' = ' + money(l.qty * l.price),
+      ),
+    )
+    .join('')
+}
+function inventory() {
+  return `<section><h2>Склад на ${to.value ? date(to.value) : 'конец периода'}</h2>
+    ${table(
+      'Товар|Партий|Количество|Стоимость FIFO|',
+      data.stock.map((x) =>
+        row('lot-' + x.product, product(x), x.lots.length, x.qty + ' шт.', money(x.value)),
+      ),
+    )}
+    ${line('Всего в остатках', money(sum(data.stock, 'value')))}</section>`
+}
+function journal() {
+  const rows = data.operations.filter((x) => filter === 'all' || filter === x.type).reverse()
+  return `<section>${tabs({ all: 'Все', sale: 'Продажи', receipt: 'Поступления' }, filter)}
+  ${table(
+    'Дата|Операция|Товар|Площадка|Кол-во|Цена|Сумма|',
+    rows.map((x) =>
+      row(
+        'op-' + x.id,
+        date(x.date),
+        sale(x) ? 'Продажа' : 'Поступление',
+        product(x),
+        market(x) || '—',
+        x.qty,
+        money(x.price),
+        money(x.qty * x.price),
+      ),
+    ),
+  )}</section>`
+}
+const line = (key, value) => `<div class="item"><span>${key}</span><b>${value}</b></div>`
+function show(title, html) {
+  $('article').innerHTML = '<h2>' + title + '</h2>' + html
+  dialog.showModal()
+  dialog.scrollTop = 0
+}
+function operation(x) {
+  const basic =
+    line(product(x), date(x.date)) + line(x.qty + ' × ' + money(x.price), money(x.qty * x.price))
+  if (!sale(x)) return show('Поступление №' + x.id, basic)
+  show(
+    'Продажа №' + x.id + ' · ' + market(x),
+    basic +
+      '<h3>Себестоимость FIFO</h3>' +
+      lots(x.allocations) +
+      line('Итого списано', money(x.cost)) +
+      '<h3>Расходы</h3>' +
+      fees.map(([k, name]) => line(name, money(x[k]))).join('') +
+      line('Итого расходов', money(x.expenses)) +
+      '<h3>Прибыль</h3>' +
+      line([x.revenue, x.cost, x.expenses].map(money).join(' − '), money(x.profit)) +
+      line('Маржинальность', margin(x)),
+  )
+}
+function handle(e) {
+  const action = e.target.closest('[data-action]')?.dataset.action
+  if (!action) return
+  const [key, id] = action.split('-')
+  if (key === 'stock') return navigate(2)
+  if (['product', 'market'].includes(key)) {
+    group = key
+    return render()
+  }
+  if (['all', 'sale', 'receipt'].includes(key)) {
+    filter = key
+    return render()
+  }
+  if (key === 'op') return operation(data.operations.find((x) => x.id === Number(id)))
+  if (key === 'lot') {
+    const x = data.stock.find((x) => x.product === id)
+    return show(product(x) + ' · остатки', lots(x.lots) + line(x.qty + ' шт.', money(x.value)))
+  }
+  const rows = data.operations.filter((x) => sale(x) && (!id || x[group] === id))
+  const metric = id ? 'profit' : key
+  const title = id
+    ? group === 'market'
+      ? market(rows[0])
+      : product(rows[0])
+    : { profit: 'Прибыль', revenue: 'Выручка', expenses: 'Расходы' }[key] ||
+      fees.find((f) => f[0] === key)[1]
+  show(
+    title,
+    (metric === 'profit' ? '<p>Выручка − себестоимость FIFO − расходы</p>' : '') +
+      rows
+        .map(
+          (x) =>
+            `<button class="drill" data-action="op-${x.id}">${line(date(x.date) + ' · ' + product(x) + ' · ' + market(x), money(x[metric]) + ' ›')}</button>`,
+        )
+        .join('') +
+      line(metric === 'profit' ? 'Прибыль' : 'Итого', money(sum(rows, metric))),
+  )
+}
+function render() {
+  if (!data) return
+  view.innerHTML = [overview, journal, inventory][page]()
+  for (const table of view.querySelectorAll('table')) {
+    const labels = Array.from(table.tHead.rows[0].cells, (cell) => cell.textContent)
+    for (const row of table.tBodies[0].rows) {
+      for (const cell of row.cells) cell.dataset.label = labels[cell.cellIndex]
+    }
+  }
+}
+function navigate(i) {
+  page = i
+  nav.forEach((b, j) => b.classList.toggle('active', i === j))
+  $('h1').textContent = nav[i].textContent
+  render()
+}
+async function request(url, options) {
+  const res = await fetch(url, options)
+  const result = await res.json()
+  if (!res.ok) throw Error(result.error || 'Ошибка запроса')
+  return result
+}
+async function refresh() {
+  const current = ++revision
+  const error = $('main [role=alert]')
+  error.hidden = true
+  try {
+    const report = await request(
+      '/api/report?' + new URLSearchParams({ from: from.value, to: to.value }),
+    )
+    if (current !== revision) return
+    data = report
+    render()
+  } catch (e) {
+    if (current !== revision) return
+    data = null
+    view.replaceChildren()
+    error.hidden = false
+    error.textContent = e.message
+  }
+}
+nav.forEach((b, i) => (b.onclick = () => navigate(i)))
+view.onclick = dialog.onclick = handle
+$('#close').onclick = () => dialog.close()
+from.onchange = to.onchange = refresh
+$('#reset').onclick = () => {
+  from.value = to.value = ''
+  refresh()
+}
+$('#add').onclick = () =>
+  openForm(
+    async (op) => {
+      await request('/api/operations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(op),
+      })
+      if (op.date < from.value || (to.value && op.date > to.value)) from.value = to.value = ''
+      filter = 'all'
+      await refresh()
+    },
+    to.value || data?.operations.at(-1)?.date || '2026-12-07',
+  )
+navigate(0)
+refresh()

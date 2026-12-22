@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EXPIM · Аналитика</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/form.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <strong
+          ><svg width="32" height="32" viewBox="0 0 32 32" fill="#5547ed">
+            <path d="M7 3h25l-5 7H2zm0 10h21l-5 7H2zm0 10h17l-5 7H2z" /></svg
+          >EXPIM</strong
+        >
+        <nav><button>Обзор</button><button>Операции</button><button>Остатки</button></nav>
+        <button id="add"><span>＋</span> Добавить операцию</button>
+      </div>
+    </header>
+    <main class="wrap">
+      <section class="heading">
+        <h1>Обзор</h1>
+        <div class="dates">
+          <label>С <input type="date" id="from" aria-label="Начало периода" /></label
+          ><label>по <input type="date" id="to" aria-label="Конец периода" /></label
+          ><button id="reset">За всё время</button>
+        </div>
+      </section>
+      <p role="alert" hidden></p>
+      <div id="view"></div>
+    </main>
+    <dialog id="detail">
+      <button id="close" aria-label="Закрыть">×</button>
+      <article></article>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
