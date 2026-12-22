@@ -39,18 +39,29 @@ export function createApp(ledger) {
       if (req.method === 'GET' && pathname === '/api/report') {
         return send(200, ledger.report(q.get('from') || undefined, q.get('to') || undefined))
       }
-      if (req.method === 'POST' && pathname === '/api/operations') {
+      const batch = pathname === '/api/operations/batch'
+      if (req.method === 'POST' && (batch || pathname === '/api/operations')) {
+        const limit = batch ? 1024 * 1024 : 4096
         const mediaType = req.headers['content-type']?.split(';')[0].trim().toLowerCase()
         if (mediaType !== 'application/json') return send(415, { error: 'Ожидается JSON' })
-        if (Number(req.headers['content-length']) > 4096)
+        if (Number(req.headers['content-length']) > limit)
           return send(413, { error: 'Слишком большой документ' })
         let body = ''
         req.setEncoding('utf8')
         for await (const chunk of req) {
           body += chunk
-          if (Buffer.byteLength(body) > 4096) return send(413, { error: 'Слишком большой документ' })
+          if (Buffer.byteLength(body) > limit) return send(413, { error: 'Слишком большой документ' })
         }
         const op = JSON.parse(body)
+        if (batch) {
+          if (!Array.isArray(op) || !op.length || op.length > 2000)
+            throw new RangeError('Ожидается массив из 1–2000 операций')
+          const ids = ledger.addBatch(
+            op,
+            op.map((row) => row?.requestId),
+          )
+          return send(201, { ids })
+        }
         if (!op || typeof op !== 'object' || Array.isArray(op))
           throw new RangeError('Ожидается операция')
         return send(201, { id: ledger.add(op, req.headers['idempotency-key']) })

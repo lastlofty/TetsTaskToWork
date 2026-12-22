@@ -15,6 +15,12 @@ async function start(t) {
   const base = 'http://127.0.0.1:' + server.address().port
   return {
     get: (path) => fetch(base + path),
+    batch: (rows) =>
+      fetch(base + '/api/operations/batch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(rows),
+      }),
     post: (body, headers = {}) =>
       fetch(base + '/api/operations', {
         method: 'POST',
@@ -64,4 +70,48 @@ test('HTTP: ошибки данных и протокола не изменяю�
     assert.ok((await res.json()).error)
   }
   assert.equal((await (await get('/api/report')).json()).operations.length, 6)
+})
+
+test('HTTP: пакет обрабатывается целиком, повтор не меняет остатки', async (t) => {
+  const { get, batch } = await start(t)
+  const report = async () => (await get('/api/report')).json()
+  const before = await report()
+  const receipt = {
+    type: 'receipt',
+    product: 'А',
+    qty: 1,
+    price: 20000,
+    date: '2026-12-08',
+    requestId: crypto.randomUUID(),
+  }
+  const order = { ...JSON.parse(sale), qty: 2, requestId: crypto.randomUUID() }
+  for (const invalid of [
+    [],
+    [receipt, { ...order, qty: 3 }],
+    [receipt, JSON.parse(sale)],
+    Array(2001).fill(null),
+  ]) {
+    assert.equal((await batch(invalid)).status, 400)
+    assert.deepEqual(await report(), before)
+  }
+  // Input order differs from FIFO order. Only the complete batch has sufficient stock.
+  for (let i = 0; i < 2; i++) {
+    const response = await batch([order, receipt])
+    assert.equal(response.status, 201)
+    assert.deepEqual(await response.json(), { ids: [7, 8] })
+  }
+  const after = await report()
+  assert.equal(after.operations.length, 8)
+  assert.equal(after.stock[0].qty, 0)
+  assert.equal(after.totals.cost, 520000)
+  assert.equal(
+    (
+      await batch([
+        { ...receipt, requestId: crypto.randomUUID() },
+        { ...order, qty: 1 },
+      ])
+    ).status,
+    400,
+  )
+  assert.deepEqual(await report(), after)
 })

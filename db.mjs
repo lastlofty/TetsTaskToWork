@@ -47,7 +47,12 @@ function normalize(op) {
 
 export function openLedger(path = ':memory:') {
   const db = new DatabaseSync(path)
-  db.exec(sql('schema.sql'))
+  try {
+    db.exec(sql('schema.sql'))
+  } catch (error) {
+    db.close()
+    throw error
+  }
   const lines = db.prepare(sql('report.sql'))
   const stock = db.prepare(`
     WITH used AS (
@@ -72,24 +77,52 @@ export function openLedger(path = ':memory:') {
     }
   }
 
-  function rebuild(product) {
-    db.prepare(
-      'DELETE FROM allocations WHERE sale IN (SELECT id FROM operations WHERE product = ?)',
-    ).run(product)
-    const allocate = db.prepare('INSERT INTO allocations VALUES (?, ?, ?)')
-    // Dates have day precision. Receive all lots before sales on the same day.
-    const history = db.prepare('SELECT * FROM operations WHERE product = ? ORDER BY date, type, id')
-    const lots = []
+  // The earlier sales retain their allocations. The last receipt they touched is
+  // a lower bound for all available lots, including any newly backdated receipts.
+  // SQLite seeks only to the day for (date,id) >= (?,?). Split the range
+  // so thousands of rows on the same day don't need to be scanned again.
+  function suffix(select) {
+    return `${select} AND date = :date AND id >= :id
+            UNION ALL ${select} AND date > :date`
+  }
+  const affected = suffix(
+    "SELECT id, date, qty FROM operations WHERE product = :product AND type = 'sale'",
+  )
+  const sales = db.prepare(`${affected} ORDER BY date, id`)
+  const clear = db.prepare(`DELETE FROM allocations WHERE sale IN (SELECT id FROM (${affected}))`)
+  const anchor = db.prepare(`
+    SELECT r.date, r.id FROM allocations a JOIN operations r ON r.id = a.receipt
+    WHERE a.sale = (
+      SELECT id FROM operations
+      WHERE product = :product AND type = 'sale' AND (date, id) < (:date, :id)
+      ORDER BY date DESC, id DESC LIMIT 1
+    )
+    ORDER BY r.date DESC, r.id DESC LIMIT 1`)
+  const available = suffix('SELECT id, date, qty FROM open_lots WHERE product = :product')
+  const nextLots = db.prepare(`${available} ORDER BY date, id LIMIT 64`)
+  const allocate = db.prepare('INSERT INTO allocations VALUES (?, ?, ?)')
+  const document = db.prepare(`
+    INSERT INTO operations(type,date,product,qty,price,market) VALUES (?,?,?,?,?,?)`)
+  const fees = db.prepare('INSERT INTO fees VALUES (?,?,?,?)')
+
+  function rebuild(product, { date = '', id = 0 } = {}) {
+    const start = { product, date, id }
+    const pending = sales.all(start)
+    if (!pending.length) return
+    clear.run(start)
+    let cursor = anchor.get(start) ?? { date: '', id: 0 }
+    let lots = []
     let head = 0
-    for (const op of history.all(product)) {
-      if (op.type === 'receipt') {
-        lots.push(op)
-        continue
-      }
+    for (const op of pending) {
       let remaining = op.qty
       while (remaining > 0) {
+        // Materialize a bounded page before mutating the underlying allocations.
+        if (head === lots.length) {
+          lots = nextLots.all({ product, date: cursor.date, id: cursor.id })
+          head = 0
+        }
         const lot = lots[head]
-        if (!lot)
+        if (!lot || lot.date > op.date)
           throw new RangeError(
             `Недостаточно товара ${product} на ${op.date}. Не хватает ${remaining} шт.`,
           )
@@ -97,21 +130,17 @@ export function openLedger(path = ':memory:') {
         allocate.run(op.id, lot.id, qty)
         remaining -= qty
         lot.qty -= qty
-        if (!lot.qty) head++
+        if (!lot.qty) {
+          cursor = lot
+          head++
+        }
       }
     }
   }
 
   function insert({ type, date, product, qty, price, market, commission, logistics, ads }) {
-    const { lastInsertRowid: id } = db
-      .prepare(
-        `
-      INSERT INTO operations(type,date,product,qty,price,market) VALUES (?,?,?,?,?,?)
-    `,
-      )
-      .run(type, date, product, qty, price, type === 'sale' ? market : null)
-    if (type === 'sale')
-      db.prepare('INSERT INTO fees VALUES (?,?,?,?)').run(id, commission, logistics, ads)
+    const { lastInsertRowid: id } = document.run(type, date, product, qty, price, market ?? null)
+    if (type === 'sale') fees.run(id, commission, logistics, ads)
     return id
   }
 
@@ -130,42 +159,81 @@ export function openLedger(path = ':memory:') {
         logistics: logistics * 100,
         ads: ads * 100,
       })
-    products.forEach(rebuild)
+    for (const product of products) rebuild(product)
   })
 
-  function add(input, requestId) {
-    const op = normalize(input)
-    if (requestId !== undefined) {
-      const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
-      if (typeof requestId !== 'string' || !uuidV4.test(requestId))
-        throw new RangeError('Ключ запроса должен быть UUID v4')
-      requestId = requestId.toLowerCase()
+  const findRequest = db.prepare('SELECT * FROM requests WHERE request_id = ?')
+  const remember = db.prepare('INSERT INTO requests VALUES (?, ?, ?)')
+  const version = db.prepare('PRAGMA data_version')
+  const bounds = db.prepare(`
+    SELECT coalesce(sum(qty * price),0) + coalesce(sum(commission),0)
+      + coalesce(sum(logistics),0) + coalesce(sum(ads),0) AS amount
+    FROM operations LEFT JOIN fees ON sale = id`)
+  bounds.setReadBigInts(true)
+  let committed
+  const integrity = db.prepare('SELECT valid FROM ledger_integrity')
+  let verified
+  // Check a consistent snapshot on first use and after writes by other connections.
+  // Local writes maintain the same invariants inside their transaction.
+  function checkedRevision() {
+    const revision = version.get().data_version
+    if (verified !== revision) {
+      if (!integrity.get().valid)
+        throw new Error('Нарушена целостность журнала. Проверьте распределения FIFO и расходы.')
+      verified = revision
     }
-    return transaction('BEGIN IMMEDIATE', () => {
-      // Take the write lock before checking the key so concurrent retries serialize.
-      if (requestId) {
-        const prior = db.prepare('SELECT * FROM requests WHERE request_id = ?').get(requestId)
+    return revision
+  }
+
+  function addBatch(inputs, requestIds) {
+    if (!Array.isArray(inputs)) throw new RangeError('Ожидается массив операций')
+    if (requestIds !== undefined && (!Array.isArray(requestIds) || requestIds.length !== inputs.length))
+      throw new RangeError('Число ключей должно совпадать с числом операций')
+    const ops = Array.from(inputs, normalize)
+    const keys = Array.from(requestIds ?? [], (key) => {
+      const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+      if (typeof key !== 'string' || !uuidV4.test(key))
+        throw new RangeError('Ключ запроса должен быть UUID v4')
+      return key.toLowerCase()
+    })
+
+    const result = transaction('BEGIN IMMEDIATE', () => {
+      // The write lock serializes retries. Refresh the bound if another connection wrote.
+      const revision = checkedRevision()
+      let amount = committed?.revision === revision ? committed.amount : bounds.get().amount
+      const changes = new Map()
+      const ids = ops.map((op, i) => {
+        const key = keys[i]
+        const payload = key && JSON.stringify(op)
+        const prior = key && findRequest.get(key)
         if (prior) {
-          if (prior.payload !== JSON.stringify(op))
+          if (prior.payload !== payload)
             throw new RangeError('Ключ запроса уже использован для другой операции')
           return prior.operation_id
         }
-      }
-      const id = insert(op)
-      // Upper bound on every possible report total and inventory count.
-      const bounds = db.prepare(`
-        SELECT sum(qty) AS units, sum(qty * price) + coalesce(sum(commission),0)
-          + coalesce(sum(logistics),0) + coalesce(sum(ads),0) AS amount
-        FROM operations LEFT JOIN fees ON sale = id`)
-      bounds.setReadBigInts(true)
-      const { units, amount } = bounds.get()
-      if (units > Number.MAX_SAFE_INTEGER || amount > Number.MAX_SAFE_INTEGER)
-        throw new RangeError('Превышен предел точного расчёта')
-      rebuild(op.product)
-      if (requestId)
-        db.prepare('INSERT INTO requests VALUES (?, ?, ?)').run(requestId, JSON.stringify(op), id)
-      return id
+
+        // All prices are at least one kopeck, so this also bounds total units.
+        amount += BigInt(op.qty * op.price)
+        if (op.type === 'sale') amount += BigInt(op.commission) + BigInt(op.logistics) + BigInt(op.ads)
+        if (amount > Number.MAX_SAFE_INTEGER) throw new RangeError('Превышен предел точного расчёта')
+
+        const id = insert(op)
+        if (key) remember.run(key, payload, id)
+        // Existing same-day sales were funded by earlier lots. New receipts are last
+        // among that day's lots, so only later days and newly inserted sales can change.
+        const first = changes.get(op.product)
+        if (!first || op.date < first.date) changes.set(op.product, { date: op.date, id })
+        return id
+      })
+      for (const [product, start] of changes) rebuild(product, start)
+      return { ids, revision, amount }
     })
+    committed = { revision: result.revision, amount: result.amount }
+    return result.ids
+  }
+
+  function add(op, requestId) {
+    return addBatch([op], requestId === undefined ? undefined : [requestId])[0]
   }
 
   function report(start = '1000-01-01', end = '9999-12-31') {
@@ -173,6 +241,7 @@ export function openLedger(path = ':memory:') {
     checkDate(end)
     if (start > end) throw new RangeError('Начало периода позже его окончания')
     return transaction('BEGIN', () => {
+      checkedRevision()
       const operations = lines
         .all({ start, end })
         .map((row) => ({ ...row, allocations: JSON.parse(row.allocations) }))
@@ -189,5 +258,5 @@ export function openLedger(path = ':memory:') {
     })
   }
 
-  return { add, report, close: () => db.close() }
+  return { add, addBatch, report, close: () => db.close() }
 }

@@ -154,3 +154,71 @@ test('FIFO совпадает с поштучной моделью при пер
     assert.equal(totals.profit, 2 * (4 * 105 + 999) - expectedCost - 4 * 30000)
   }
 })
+
+test('Пакет учитывает поступления до продаж независимо от порядка строк и повторов', (t) => {
+  const db = ledger(t)
+  const receipt = { type: 'receipt', product: 'А', date: sale.date, qty: 1, price: 99 }
+  const ops = [{ ...sale, qty: 2 }, receipt, receipt]
+  const a = '00000000-0000-4000-8000-000000000001'
+  const b = '00000000-0000-4000-8000-000000000002'
+  const keys = [a, b, b]
+  assert.deepEqual(db.addBatch([]), [])
+  assert.throws(() => db.addBatch(ops, [a]), RangeError)
+  assert.deepEqual(db.addBatch(ops, keys), [7, 8, 8])
+  assert.deepEqual(db.addBatch(ops, keys), [7, 8, 8])
+  assert.equal(db.add(receipt, b), 8)
+  const report = db.report(sale.date)
+  assert.equal(report.operations.length, 2)
+  assert.equal(report.totals.cost, 100099)
+  assert.equal(report.stock[0].qty, 0)
+})
+
+test('Конфликт ключей и нехватка товара откатывают весь пакет, включая списания и ключи', (t) => {
+  const db = ledger(t)
+  const before = db.report()
+  const a = '00000000-0000-4000-8000-000000000001'
+  const b = '00000000-0000-4000-8000-000000000002'
+  const receipt = { type: 'receipt', product: 'А', date: '2026-11-30', qty: 2, price: 9999 }
+  assert.throws(() => db.addBatch([receipt, sale], [a, a]), /уже использован/)
+  assert.throws(() => db.addBatch([receipt, { ...sale, product: 'Б', qty: 4 }], [a, b]), /Недостаточно/)
+  assert.deepEqual(db.report(), before)
+  assert.equal(db.add(sale, a), 7)
+})
+
+test('FIFO проходит несколько страниц партий и сохраняет незатронутые продажи', (t) => {
+  const db = ledger(t)
+  const rows = Array.from({ length: 150 }, (_, i) => ({
+    type: 'receipt',
+    product: 'А',
+    date: sale.date,
+    qty: 1,
+    price: i + 1,
+  }))
+  const ids = db.addBatch([...rows, { ...sale, qty: 135 }])
+  const first = db.report(sale.date).operations.at(-1)
+  assert.equal(first.cost, 100000 + (134 * 135) / 2)
+  assert.equal(first.allocations.at(-1).id, ids[133])
+  db.add({ ...sale, date: '2026-12-10', qty: 3 })
+  db.add({ ...sale, date: '2026-12-09', qty: 2 })
+  const { operations } = db.report(sale.date)
+  assert.deepEqual(operations.at(-3), first)
+  assert.equal(operations.at(-2).cost, 135 + 136)
+  assert.equal(operations.at(-1).cost, 137 + 138 + 139)
+})
+
+test('После записи другим соединением проверка предела точности учитывает обе транзакции', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'expim-'))
+  const path = join(dir, 'shared.sqlite')
+  const first = openLedger(path)
+  const second = openLedger(path)
+  t.after(() => {
+    first.close()
+    second.close()
+    rmSync(dir, { recursive: true })
+  })
+  const receipt = { type: 'receipt', product: 'А', date: sale.date, qty: 1, price: 1 }
+  first.add(receipt)
+  second.add({ ...receipt, price: Number.MAX_SAFE_INTEGER - 1500000 })
+  assert.throws(() => first.add({ ...receipt, price: 10000 }), /предел/)
+  assert.equal(first.report().operations.length, 8)
+})

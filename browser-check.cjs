@@ -95,6 +95,36 @@ async function check() {
     await page.waitForSelector('.operation-dialog', { state: 'detached' })
     assert.ok((await read('.card b')).startsWith('-'))
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    // Same date, product, marketplace and revenue as sale №6, but one unit instead of two.
+    await click('#add')
+    await click('label:has([value=sale])')
+    await fill('[name=date]', '2026-12-07')
+    await page.selectOption('[name=product]', 'Б')
+    await fill('[name=price]', '2400')
+    await click('.op-submit')
+    await page.waitForSelector('.operation-dialog', { state: 'detached' })
+    const newId = (await read('#status')).match(/№(\d+)/)[1]
+    for (const width of [320, 741, 768, 1280]) {
+      await page.setViewportSize({ width, height: 720 })
+      await click('nav button:first-child')
+      await click('[data-action=revenue]')
+      const sales = [
+        [6, 2],
+        [newId, 1],
+      ]
+      for (const [id, qty] of sales) {
+        const label = await read(`.drill[data-action=op-${id}]`)
+        assert.ok(label.includes(`№${id}·07.12.2026ТоварБ·Ozon·${qty}шт.2400₽`), label)
+      }
+      assert.ok(await page.locator('#detail').evaluate((el) => el.scrollWidth <= el.clientWidth))
+      await click('#close')
+      await click('nav button:nth-child(2)')
+      for (const [id, qty] of sales) {
+        const label = await read(`tr[data-action=op-${id}]`)
+        assert.ok(label.includes(`№${id}·07.12.2026`) && label.includes(`${qty}шт.`), label)
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    }
     assert.deepEqual(errors, [])
     console.log('Chromium OK')
   } finally {

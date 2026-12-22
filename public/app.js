@@ -120,19 +120,20 @@ function inventory() {
     )}
     ${line('Всего в остатках', money(sum(data.stock, 'value')))}</section>`
 }
+const operationLabel = (x) => `№${x.id} · ${date(x.date)}`
 function journal() {
   const rows = data.operations.filter((x) => filter === 'all' || filter === x.type).reverse()
   return `<section>${tabs({ all: 'Все', sale: 'Продажи', receipt: 'Поступления' }, filter)}
   ${table(
-    'Дата|Операция|Товар|Площадка|Кол-во|Цена|Сумма|',
+    '№ и дата|Операция|Товар|Площадка|Кол-во|Цена|Сумма|',
     rows.map((x) =>
       row(
         'op-' + x.id,
-        date(x.date),
+        operationLabel(x),
         sale(x) ? 'Продажа' : 'Поступление',
         product(x),
         market(x) || '—',
-        x.qty,
+        x.qty + ' шт.',
         money(x.price),
         money(x.qty * x.price),
       ),
@@ -216,7 +217,10 @@ function handle(e) {
       rows
         .map(
           (x) =>
-            `<button class="drill" data-action="op-${x.id}">${line(date(x.date) + ' · ' + product(x) + ' · ' + market(x), money(x[metric]) + ' ›')}</button>`,
+            `<button class="drill" data-action="op-${x.id}">${line(
+              `${operationLabel(x)}<small>${product(x)} · ${market(x)} · ${x.qty} шт.</small>`,
+              money(x[metric]) + ' ›',
+            )}</button>`,
         )
         .join('') +
       line(metric === 'profit' ? 'Прибыль' : 'Итого', money(sum(rows, metric))),

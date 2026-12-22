@@ -366,6 +366,22 @@ article h2 {
   width: 100%;
   text-align: left;
 }
+.drill small {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  color: #606b80;
+}
+.drill b {
+  flex-shrink: 0;
+  max-width: 46%;
+}
+@media (min-width: 741px) and (max-width: 980px) {
+  td,
+  th {
+    padding-inline: 5px;
+  }
+}
 .item b {
   text-align: right;
 }
