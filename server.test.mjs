@@ -115,3 +115,24 @@ test('HTTP: пакет обрабатывается целиком, повтор
   )
   assert.deepEqual(await report(), after)
 })
+
+test('HTTP: файл Excel использует проверенные границы отчёта', async (t) => {
+  const { get } = await start(t)
+  for (const [query, name] of [
+    ['', 'all'],
+    ['?from=2026-12-06&to=2026-12-06', '2026-12-06_2026-12-06'],
+    ['?to=2025-01-01', 'start_2025-01-01'],
+  ]) {
+    const response = await get('/api/report.xlsx' + query)
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), /spreadsheetml\.sheet/)
+    assert.equal(
+      response.headers.get('content-disposition'),
+      'attachment; filename="EXPIM-' + name + '.xlsx"',
+    )
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.equal(bytes.length, Number(response.headers.get('content-length')))
+    assert.equal(bytes.readUInt32LE(0), 0x04034b50)
+  }
+  assert.equal((await get('/api/report.xlsx?from=2026-12-10&to=2026-12-01')).status, 400)
+})

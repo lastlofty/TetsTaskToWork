@@ -1,0 +1,54 @@
+.fifo {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f6f7fc;
+  overflow-wrap: anywhere;
+}
+.fifo figcaption,
+.fifo time,
+.fifo .fifo-units {
+  color: #555f76;
+  font-size: 13px;
+}
+.fifo ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fifo li {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 7px 12px;
+  margin-top: 14px;
+}
+.fifo strong,
+.fifo b {
+  display: inline;
+  font-size: inherit;
+}
+.fifo .fifo-units,
+.fifo .fifo-cost span {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+}
+.fifo .fifo-cost {
+  text-align: right;
+}
+.fifo .fifo-cost span {
+  color: #4537c9;
+  font-weight: 600;
+}
+.fifo .fifo-bar {
+  grid-column: 1 / -1;
+  height: 7px;
+  background: #e2e4f2;
+  border-radius: 6px;
+}
+.fifo .fifo-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #584bea;
+}

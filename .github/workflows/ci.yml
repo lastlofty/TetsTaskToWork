@@ -1,0 +1,44 @@
+name: EXPIM checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Check JavaScript syntax
+        run: git ls-files -z -- '*.js' '*.mjs' '*.cjs' | xargs -0 -n 1 node --check
+
+      - name: Install locked dependencies and check production advisories
+        run: |
+          npm ci --ignore-scripts --no-audit
+          npm audit --omit=dev --audit-level=high
+
+      - name: Run Node.js tests
+        run: npm test
+
+      - name: Install isolated Playwright and Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit playwright@1.58.2
+          "$RUNNER_TEMP/ui/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+
+      - name: Run Chromium acceptance test
+        env:
+          NODE_PATH: ${{ runner.temp }}/ui/node_modules
+        run: npm run test:ui

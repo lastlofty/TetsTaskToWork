@@ -1,4 +1,5 @@
 import { sum, margin, money, breakdown } from './metrics.js'
+import { fifo } from './fifo.js'
 import { openForm } from './form.js'
 const $ = (s) => document.querySelector(s)
 const from = $('#from'),
@@ -23,14 +24,16 @@ const fees = [
   ['logistics', 'Логистика', '#32b9ae'],
   ['ads', 'Реклама', '#ffad54'],
 ]
+const share = (amount, total) => (total ? margin({ profit: amount, revenue: total }) : '—')
 const paths = [
   'M4 16l6-6 4 4 7-8m-7 0h7v7',
   'M3 6h17v13H3z M3 6l14-3v3 M20 11h-6v4h6',
   'M4 7h16M4 12h16M4 17h10',
+  'M3 8l9-5 9 5-9 5z M3 12l9 5 9-5 M3 16l9 5 9-5',
   'M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10',
 ]
 function card(i, title, value, note, action) {
-  return `<button class="card" data-action="${action}"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>${title}</span><b>${money(value)}</b><small>${note}</small></button>`
+  return `<button class="card ${action === 'profit' && value < 0 ? 'loss' : ''}" data-action="${action}"><span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[i]}"/></svg>${title}</span><b>${money(value)}</b><small>${note}</small></button>`
 }
 function table(labels, rows, placeholder = empty) {
   return rows.length
@@ -64,7 +67,7 @@ function expenses(rows, total) {
   })
   return `<section><h2>Структура расходов</h2><div class="expenses ${total >= 1000000 ? 'large' : ''}">
     <div class="ring" style="background:${total ? 'conic-gradient(' + slices.join(',') + ')' : '#eee'}"><b>${money(total)}</b></div>
-    <div>${fees.map(([key, name, color]) => `<button data-action="${key}"><i style="background:${color}"></i>${name}<b>${money(sum(rows, key))}</b></button>`).join('')}</div>
+    <div>${fees.map(([key, name, color]) => `<button data-action="${key}"><i style="background:${color}"></i>${name}<small>${share(sum(rows, key), total)}</small><b>${money(sum(rows, key))}</b></button>`).join('')}</div>
     </div></section>`
 }
 function overview() {
@@ -75,14 +78,15 @@ function overview() {
   return `<div class="cards">
     ${card(0, 'Прибыль', t.profit, 'Маржинальность ' + margin(t), 'profit')}
     ${card(1, 'Выручка', t.revenue, 'Продано ' + sum(sales, 'qty') + ' шт.', 'revenue')}
-    ${card(2, 'Расходы', t.expenses, 'Без себестоимости', 'expenses')}
-    ${card(3, 'В остатках', sum(stock, 'value'), sum(stock, 'qty') + ' шт. на конец периода', 'stock')}
+    ${card(3, 'Себестоимость', t.cost, t.revenue ? share(t.cost, t.revenue) + ' выручки' : 'FIFO', 'cost')}
+    ${card(2, 'Расходы', t.expenses, t.revenue ? share(t.expenses, t.revenue) + ' выручки' : 'Без себестоимости', 'expenses')}
+    ${card(4, 'В остатках', sum(stock, 'value'), sum(stock, 'qty') + ' шт. на конец периода', 'stock')}
   </div><div class="charts"><section><div class="line"><h2>Результаты продаж</h2>
   ${tabs({ product: 'Товары', market: 'Площадки' }, group)}</div>
-  <div class="legend"><i></i>Выручка<i></i>Прибыль</div>
+  <div class="legend"><i></i>Выручка<i></i>Прибыль${groups.some((g) => g.profit < 0) ? '<i class="negative"></i>Убыток' : ''}</div>
   ${groups.map((g) => `<button class="bars ${max >= 10000000 ? 'large' : ''}" data-action="group-${g.key}"><b>${g.name}</b><span>${[g.revenue, g.profit].map((n) => `<span><em style="width:${(Math.abs(n) / max) * 100}%;${n < 0 ? 'background:#e75462' : ''}"></em>${money(n)}</span>`).join('')}</span></button>`).join('') || noSales}
   </section>${expenses(sales, t.expenses)}</div>
-  <section><h2>Финансовые показатели</h2>${table(
+  <section><div class="line summary-title"><h2>${group === 'product' ? 'Финансы по товарам' : 'Финансы по площадкам'}</h2><small>По убыванию прибыли</small></div>${table(
     (group === 'product' ? 'Товар' : 'Площадка') +
       '|Продано|Выручка|Себестоимость|Расходы|Прибыль|Маржа|',
     groups.map((g) =>
@@ -165,7 +169,7 @@ function operation(x) {
     'Продажа №' + x.id + ' · ' + market(x),
     basic +
       '<h3>Себестоимость FIFO</h3>' +
-      lots(x.allocations) +
+      fifo(x) +
       line('Итого списано', money(x.cost)) +
       '<h3>Расходы</h3>' +
       fees.map(([k, name]) => line(name, money(x[k]))).join('') +
@@ -203,7 +207,7 @@ function handle(e) {
     ? group === 'market'
       ? market(rows[0])
       : product(rows[0])
-    : { profit: 'Прибыль', revenue: 'Выручка', expenses: 'Расходы' }[key] ||
+    : { profit: 'Прибыль', revenue: 'Выручка', cost: 'Себестоимость FIFO', expenses: 'Расходы' }[key] ||
       fees.find((f) => f[0] === key)[1]
   show(
     title,
@@ -252,19 +256,48 @@ async function request(url, options) {
   if (!res.ok) throw Error(result.error || 'Ошибка запроса')
   return result
 }
+const download = $('#export')
+const period = () => new URLSearchParams({ from: from.value, to: to.value })
+let downloading = false
+download.onclick = async () => {
+  if (!data || downloading) return
+  const error = $('main [role=alert]')
+  error.hidden = true
+  downloading = download.disabled = true
+  $('#export span').textContent = 'Готовим…'
+  try {
+    const response = await fetch('/api/report.xlsx?' + period(), { signal: AbortSignal.timeout(60000) })
+    if (!response.ok) throw Error('Ошибка экспорта')
+    const file = URL.createObjectURL(await response.blob())
+    const link = document.createElement('a')
+    link.href = file
+    link.download =
+      response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'EXPIM.xlsx'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    setTimeout(() => URL.revokeObjectURL(file), 60000)
+  } catch {
+    error.hidden = false
+    error.textContent = 'Не удалось скачать отчёт. Повторите попытку.'
+  } finally {
+    downloading = false
+    download.disabled = !data
+    $('#export span').textContent = 'Excel'
+  }
+}
 async function refresh() {
   const current = ++revision
   const error = $('main [role=alert]')
   error.hidden = true
   $('#status').textContent = ''
   data = null
+  download.disabled = true
   view.replaceChildren()
   view.setAttribute('aria-busy', 'true')
   try {
     if (!from.validity.valid || !to.validity.valid) throw Error('Укажите полные даты с 1000 по 9999 год')
-    const report = await request(
-      '/api/report?' + new URLSearchParams({ from: from.value, to: to.value }),
-    )
+    const report = await request('/api/report?' + period())
     if (current !== revision) return
     data = report
     render()
@@ -278,7 +311,10 @@ async function refresh() {
         ? 'Не удалось загрузить отчёт. Проверьте подключение и повторите запрос.'
         : e.message
   } finally {
-    if (current === revision) view.removeAttribute('aria-busy')
+    if (current === revision) {
+      view.removeAttribute('aria-busy')
+      download.disabled = !data || downloading
+    }
   }
 }
 nav.forEach((b, i) => (b.onclick = () => navigate(i)))

@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
+import { exportWorkbook } from './excel.mjs'
 import { openLedger } from './db.mjs'
 
 const assets = new Map(
@@ -9,6 +10,8 @@ const assets = new Map(
     '/metrics.js': 'metrics.js',
     '/style.css': 'style.css',
     '/form.js': 'form.js',
+    '/fifo.js': 'fifo.js',
+    '/fifo.css': 'fifo.css',
     '/form.css': 'form.css',
   }),
 )
@@ -36,8 +39,19 @@ export function createApp(ledger) {
         res.writeHead(200, { 'Content-Type': types[file.split('.')[1]] + '; charset=utf-8' })
         return res.end(data)
       }
-      if (req.method === 'GET' && pathname === '/api/report') {
-        return send(200, ledger.report(q.get('from') || undefined, q.get('to') || undefined))
+      if (req.method === 'GET' && ['/api/report', '/api/report.xlsx'].includes(pathname)) {
+        const from = q.get('from') || undefined
+        const to = q.get('to') || undefined
+        const report = ledger.report(from, to)
+        if (pathname === '/api/report') return send(200, report)
+        const workbook = await exportWorkbook(report, from, to)
+        const period = from || to ? [from || 'start', to || 'end'].join('_') : 'all'
+        res.writeHead(200, {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="EXPIM-' + period + '.xlsx"',
+          'Content-Length': workbook.length,
+        })
+        return res.end(workbook)
       }
       const batch = pathname === '/api/operations/batch'
       if (req.method === 'POST' && (batch || pathname === '/api/operations')) {

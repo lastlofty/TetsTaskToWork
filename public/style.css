@@ -99,7 +99,7 @@ nav .active {
   gap: 12px;
 }
 .heading {
-  margin: 30px 0 22px;
+  margin: 26px 0 20px;
 }
 h1,
 h2 {
@@ -136,7 +136,7 @@ input[type='date'] {
 .cards,
 .charts {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: 1.15fr repeat(4, 1fr);
   gap: 18px;
   margin-bottom: 18px;
 }
@@ -145,7 +145,7 @@ input[type='date'] {
   background: white;
   border: 1px solid #e6e9f1;
   border-radius: 17px;
-  padding: 23px;
+  padding: 21px;
   min-width: 0;
   box-shadow: 0 2px 4px #24387503;
 }
@@ -159,7 +159,7 @@ input[type='date'] {
 small,
 p,
 .legend {
-  color: #66728a;
+  color: #58667e;
 }
 .card span {
   gap: 9px;
@@ -167,7 +167,7 @@ p,
 }
 .card b {
   display: block;
-  font-size: clamp(22px, 2.4vw, 32px);
+  font-size: clamp(22px, 2.3vw, 30px);
   letter-spacing: -0.04em;
   margin: 15px 0 7px;
   overflow-wrap: anywhere;
@@ -192,7 +192,7 @@ small {
   color: #f3f2ff;
 }
 .charts {
-  grid-template-columns: 1.28fr 1fr;
+  grid-template-columns: 1.18fr 1fr;
 }
 .tabs {
   background: #f2f3f8;
@@ -386,6 +386,9 @@ article h2 {
   text-align: right;
 }
 @media (max-width: 980px) {
+  .card:first-child {
+    grid-column: 1/-1;
+  }
   .cards {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -502,7 +505,7 @@ article h2 {
   }
   td:not(:first-child)::before {
     content: attr(data-label);
-    color: #66728a;
+    color: #58667e;
   }
   td:last-child {
     position: absolute;
@@ -591,4 +594,205 @@ td {
 }
 .expenses.large > div + div {
   width: 100%;
+}
+#export {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #117350;
+  border-color: #c5ded5;
+  font-weight: 600;
+  padding-block: 10px;
+}
+#export:enabled:hover {
+  background: #e9f9f1;
+}
+#export:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.card span {
+  font-weight: 550;
+  color: #4e5e76;
+}
+.card svg {
+  color: #564bd9;
+}
+.card[data-action='expenses'] svg {
+  color: #c66813;
+}
+.card[data-action='stock'] svg {
+  color: #0a8c81;
+}
+.card:first-child svg {
+  color: inherit;
+}
+.card:first-child b {
+  font-size: clamp(28px, 2.7vw, 36px);
+  margin: 11px 0 5px;
+}
+.card:first-child.loss {
+  background: linear-gradient(120deg, #a52946, #cf405d);
+}
+.card:not(:first-child):hover {
+  border-color: #b0adee;
+}
+.card span:after {
+  content: '↗';
+  margin-left: auto;
+  opacity: 0.65;
+  font-weight: 400;
+}
+.legend i.negative {
+  background: #e75462;
+}
+.expenses button small {
+  margin-inline: 5px;
+  font-size: 12px;
+}
+.expenses button {
+  gap: 8px;
+}
+.expenses button b {
+  white-space: nowrap;
+}
+.expenses.large button b {
+  white-space: normal;
+}
+.summary-title small {
+  font-size: 12px;
+}
+td:nth-last-child(3) b {
+  font-size: 15px;
+}
+button:focus-visible {
+  outline: 2px solid #6255ee;
+  outline-offset: 3px;
+}
+.card:first-child:focus-visible {
+  outline-color: #191248;
+}
+@media (min-width: 981px) and (max-width: 1120px) {
+  .cards {
+    gap: 10px;
+  }
+  .card {
+    padding: 15px;
+  }
+  .card span {
+    gap: 6px;
+  }
+  .card small {
+    font-size: 12px;
+  }
+  .expenses {
+    gap: 4%;
+  }
+  .expenses button {
+    gap: 5px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 980px) {
+  .card:first-child {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+  }
+  .card:first-child span:after {
+    display: none;
+  }
+  .card:first-child b {
+    grid-row: 1/3;
+    grid-column: 2;
+    margin: 0;
+  }
+  .heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .dates {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 740px) {
+  #export {
+    padding: 6px;
+  }
+  .card span:after {
+    display: none;
+  }
+  .card:first-child {
+    grid-template-columns: 1fr minmax(0, 1fr);
+  }
+  .card:first-child b {
+    text-align: right;
+    font-size: 24px;
+  }
+  .summary-title {
+    gap: 5px;
+  }
+  .expenses {
+    gap: 4%;
+  }
+  .expenses button {
+    gap: 5px;
+  }
+  .expenses button small {
+    margin-inline: 0;
+    font-size: 11px;
+  }
+}
+@media (max-width: 450px) {
+  .dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .dates label,
+  .dates button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 37px;
+  }
+  .dates input {
+    min-width: 0;
+  }
+  .card span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .card svg {
+    width: 16px;
+  }
+  .card:not(:first-child) {
+    padding: 12px;
+  }
+  .card:first-child small {
+    line-height: 1.45;
+  }
+  .card:not(:first-child) b {
+    margin: 9px 0 4px;
+  }
+  .expenses button {
+    display: grid;
+    grid-template-columns: 10px auto 1fr;
+    text-align: left;
+    gap: 4px 7px;
+    padding: 8px 0;
+  }
+  .expenses button small {
+    grid-row: 1;
+    grid-column: 3;
+    text-align: right;
+  }
+  .expenses button b {
+    grid-row: 2;
+    grid-column: 2/-1;
+    margin-left: 0;
+    text-align: left;
+  }
 }

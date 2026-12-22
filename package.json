@@ -10,5 +10,11 @@
     "test": "node --test",
     "benchmark": "node benchmark.mjs",
     "test:ui": "node browser-check.cjs"
+  },
+  "dependencies": {
+    "write-excel-file": "4.1.23"
+  },
+  "devDependencies": {
+    "fflate": "0.8.4"
   }
 }
